@@ -1,0 +1,25 @@
+﻿# Dependencias e arquivos gerados
+**/node_modules/
+**/dist/
+**/build/
+**/.vite/
+
+# Arquivos locais e credenciais
+.env
+.env.*
+!.env.example
+*.local
+
+# Logs
+*.log
+npm-debug.log*
+
+# Arquivos do sistema e editores
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Backup compactado do firmware
+lummi-firware/LUMMI_Firmware.zip
+/lummi-firware/LUMMI_Firmware/ProjectSecrets.h
