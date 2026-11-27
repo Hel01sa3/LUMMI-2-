@@ -1,20 +1,38 @@
+
 #pragma once
 #include <Arduino.h>
+#include <WiFi.h>
 
-// Responsavel pelo modo Access Point (AP) do ESP32.
-// Cria a rede propria do LUMMI, sem depender de roteador ou internet.
-// Nao bloqueia o firmware: a inicializacao ocorre uma unica vez no setup().
+// Gerencia simultaneamente a rede propria do LUMMI (AP)
+// e a conexao com um roteador externo (STA).
 class LummiWiFiManager {
 public:
-  // Retorna true somente se o AP foi criado com o IP esperado.
-  // Em qualquer falha, desliga o AP (sem estado parcial) e retorna false.
+  // Inicia o AP e tenta conectar ao Wi-Fi externo.
+  // O AP permanece ativo mesmo se a conexao externa falhar.
   bool begin();
 
+  // Indica se a rede propria LUMMI esta ativa.
   bool isActive() const { return active_; }
+
+  // Indica se o ESP32 esta conectado ao roteador externo.
+  bool isStaConnected() const {
+    return WiFi.status() == WL_CONNECTED;
+  }
+
+  String staIP() const {
+    return WiFi.localIP().toString();
+  }
+
+  String apIP() const {
+    return WiFi.softAPIP().toString();
+  }
+
+  String staSSID() const {
+    return isStaConnected() ? WiFi.SSID() : "";
+  }
 
 private:
   bool active_ = false;
 
-  // Registra a falha no Monitor Serial e desliga o AP, se ele foi iniciado.
   void abortAp(const char* message);
 };

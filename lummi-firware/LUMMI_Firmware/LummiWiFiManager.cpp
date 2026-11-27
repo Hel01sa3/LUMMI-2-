@@ -1,55 +1,103 @@
+
 #include "LummiWiFiManager.h"
 #include <WiFi.h>
 #include "ProjectConfig.h"
+#include "ProjectSecrets.h"
 
 bool LummiWiFiManager::begin() {
   active_ = false;
-  Serial.println("[WiFi] Iniciando modo Access Point...");
 
-  if (!WiFi.mode(WIFI_AP)) {
-    abortAp("[WiFi] ERRO: nao foi possivel definir o modo WIFI_AP.");
+  Serial.println();
+  Serial.println("[WiFi] Iniciando modo AP + STA...");
+
+  // Ativa simultaneamente Access Point e Station.
+  if (!WiFi.mode(WIFI_AP_STA)) {
+    Serial.println("[WiFi] ERRO: nao foi possivel ativar AP + STA.");
     return false;
   }
 
-  // Ordem igual ao exemplo oficial do core ESP32: primeiro cria o AP, depois ajusta o IP.
-  if (!WiFi.softAP(ProjectConfig::WIFI_AP_SSID, ProjectConfig::WIFI_AP_PASSWORD)) {
-    abortAp("[WiFi] ERRO: falha ao criar a rede do Access Point.");
-    return false;
-  }
+  WiFi.setSleep(false);
 
-  const IPAddress localIp(ProjectConfig::WIFI_AP_IP[0], ProjectConfig::WIFI_AP_IP[1],
-                          ProjectConfig::WIFI_AP_IP[2], ProjectConfig::WIFI_AP_IP[3]);
-  const IPAddress gateway(ProjectConfig::WIFI_AP_GATEWAY[0], ProjectConfig::WIFI_AP_GATEWAY[1],
-                          ProjectConfig::WIFI_AP_GATEWAY[2], ProjectConfig::WIFI_AP_GATEWAY[3]);
-  const IPAddress subnet(ProjectConfig::WIFI_AP_SUBNET[0], ProjectConfig::WIFI_AP_SUBNET[1],
-                         ProjectConfig::WIFI_AP_SUBNET[2], ProjectConfig::WIFI_AP_SUBNET[3]);
+  const IPAddress localIp(
+    ProjectConfig::WIFI_AP_IP[0],
+    ProjectConfig::WIFI_AP_IP[1],
+    ProjectConfig::WIFI_AP_IP[2],
+    ProjectConfig::WIFI_AP_IP[3]
+  );
+
+  const IPAddress gateway(
+    ProjectConfig::WIFI_AP_GATEWAY[0],
+    ProjectConfig::WIFI_AP_GATEWAY[1],
+    ProjectConfig::WIFI_AP_GATEWAY[2],
+    ProjectConfig::WIFI_AP_GATEWAY[3]
+  );
+
+  const IPAddress subnet(
+    ProjectConfig::WIFI_AP_SUBNET[0],
+    ProjectConfig::WIFI_AP_SUBNET[1],
+    ProjectConfig::WIFI_AP_SUBNET[2],
+    ProjectConfig::WIFI_AP_SUBNET[3]
+  );
 
   if (!WiFi.softAPConfig(localIp, gateway, subnet)) {
-    abortAp("[WiFi] ERRO: falha ao configurar IP, gateway e mascara do AP.");
+    abortAp("[WiFi] ERRO ao configurar o IP do AP.");
     return false;
   }
 
-  const IPAddress ip = WiFi.softAPIP();
-  Serial.print("[WiFi] SSID: ");
-  Serial.println(ProjectConfig::WIFI_AP_SSID);
-  Serial.print("[WiFi] IP do dispositivo: ");
-  Serial.println(ip);
-
-  if (ip != localIp) {
-    abortAp("[WiFi] ERRO: IP do AP diferente do esperado (192.168.4.1).");
+  if (!WiFi.softAP(
+        ProjectConfig::WIFI_AP_SSID,
+        ProjectConfig::WIFI_AP_PASSWORD
+      )) {
+    abortAp("[WiFi] ERRO ao criar a rede LUMMI.");
     return false;
   }
 
   active_ = true;
-  Serial.println("[WiFi] Access Point ATIVO. Rede disponivel para conexao.");
-  return true;
+
+  Serial.println("[WiFi] Rede propria LUMMI ativa.");
+  Serial.print("[WiFi] SSID AP: ");
+  Serial.println(ProjectConfig::WIFI_AP_SSID);
+  Serial.print("[WiFi] IP AP: ");
+  Serial.println(WiFi.softAPIP());
+
+  // Tenta conectar ao hotspot do iPhone.
+  Serial.println("[WiFi] Conectando ao roteador externo...");
+
+  WiFi.begin(
+    ProjectSecrets::WIFI_STA_SSID,
+    ProjectSecrets::WIFI_STA_PASSWORD
+  );
+
+  const unsigned long inicio = millis();
+  const unsigned long tempoLimite = 15000;
+
+  while (
+    WiFi.status() != WL_CONNECTED &&
+    millis() - inicio < tempoLimite
+  ) {
+    delay(250);
+    Serial.print(".");
+  }
+
+  Serial.println();
+
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.println("[WiFi] Conectado ao roteador externo!");
+    Serial.print("[WiFi] SSID STA: ");
+    Serial.println(WiFi.SSID());
+    Serial.print("[WiFi] IP STA: ");
+    Serial.println(WiFi.localIP());
+  } else {
+    Serial.println("[WiFi] Nao foi possivel conectar ao roteador.");
+    Serial.println("[WiFi] A rede propria LUMMI continua ativa.");
+  }
+
+  return active_;
 }
 
 void LummiWiFiManager::abortAp(const char* message) {
   Serial.println(message);
-  // Desliga o AP mesmo que a falha tenha ocorrido depois de ele ser criado,
-  // para nao deixar o Wi-Fi em estado parcial. Chamada segura se nao houver AP.
   WiFi.softAPdisconnect(true);
-  Serial.println("[WiFi] Access Point desligado apos falha.");
   active_ = false;
+  Serial.println("[WiFi] Rede propria LUMMI desligada.");
 }

@@ -11,6 +11,7 @@
 #include "SignalManager.h"
 #include "LummiWiFiManager.h"
 #include "LummiHttpServer.h"
+#include "SimonSaysManager.h"
 
 ButtonManager buttons;
 DisplayManager display;
@@ -19,6 +20,7 @@ TimerManager timer;
 SignalManager signals;
 LummiWiFiManager wifi;
 LummiHttpServer httpServer;
+SimonSaysManager simon;
 
 void setup() {
   Serial.begin(ProjectConfig::SERIAL_BAUD);
@@ -27,10 +29,11 @@ void setup() {
   display.begin();
   timer.begin();
   signals.begin();
+  simon.begin();
   menu.begin();
   // Servidor HTTP so e iniciado com o Access Point ativo.
   if (wifi.isActive()) {
-    httpServer.begin(timer, wifi);
+    httpServer.begin(timer, simon, wifi);
   } else {
     Serial.println("[HTTP] Servidor nao iniciado: Access Point inativo.");
   }
@@ -39,6 +42,6 @@ void setup() {
 void loop() {
   const uint32_t now = millis();
   buttons.update(now);
-  menu.update(buttons, display, timer, signals, now);
+  menu.update(buttons, display, timer, signals, simon, now);
   httpServer.handleClient();
 }

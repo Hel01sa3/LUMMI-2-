@@ -9,6 +9,9 @@ public:
   void showMessage(const char* title, const char* message);
   void showFeedback(const char* message);
   void showTimer(TimerState state, uint32_t remainingSeconds, uint16_t interruptions);
+  void showSimonDifficulty(uint8_t selected);
+  void showSimonStatus(bool waitingInput, uint16_t score, uint16_t sequenceLength);
+  void showSimonGameOver(uint16_t score, uint16_t highScore);
   bool isAvailable() const { return available_; }
 
 private:

@@ -77,13 +77,17 @@ namespace {
   }
 }  // namespace
 
-void LummiHttpServer::begin(TimerManager& timer, const LummiWiFiManager& wifi) {
+void LummiHttpServer::begin(TimerManager& timer, SimonSaysManager& simon, const LummiWiFiManager& wifi) {
   timer_ = &timer;
+  simon_ = &simon;
   wifi_ = &wifi;
 
   server_.on("/api/status", HTTP_GET, [this]() { handleStatus(); });
   server_.on("/api/config", HTTP_GET, [this]() { handleGetConfig(); });
   server_.on("/api/config", HTTP_POST, [this]() { handlePostConfig(); });
+  server_.on("/api/simon/status", HTTP_GET, [this]() { handleSimonStatus(); });
+  server_.on("/api/simon/config", HTTP_POST, [this]() { handleSimonConfig(); });
+  server_.on("/api/simon/start", HTTP_POST, [this]() { handleSimonStart(); });
   server_.onNotFound([this]() { handleNotFound(); });
 
   server_.begin();
@@ -174,12 +178,68 @@ void LummiHttpServer::handlePostConfig() {
   }
 }
 
+void LummiHttpServer::handleSimonStatus() {
+  JsonDocument doc;
+  doc["state"] = simon_->stateName();
+  doc["difficulty"] = simon_->difficultyName();
+  doc["score"] = simon_->score();
+  doc["highScore"] = simon_->highScore();
+  doc["sequenceLength"] = simon_->sequenceLength();  char out[JSON_OUT_BYTES];
+  serializeJson(doc, out, sizeof(out));
+  sendJson(200, out);
+}
+
+void LummiHttpServer::handleSimonConfig() {
+  const String body = server_.arg("plain");
+  JsonDocument doc;
+  if (body.length() == 0 || deserializeJson(doc, body) || !doc.is<JsonObject>()) {
+    sendError(400, "invalid_json", "Envie um objeto JSON com o campo difficulty.");
+    return;
+  }
+  const char* difficulty = doc["difficulty"] | "";
+  if (timer_->state() != TimerState::Idle) {
+    sendError(409, "focus_session_active", "Finalize o modo Foco antes de iniciar o Simon Says.");
+    return;
+  }
+  if (!simon_->setDifficulty(difficulty)) {
+    sendError(400, "invalid_difficulty", "Dificuldade deve ser easy, normal ou hard; o jogo nao pode estar em andamento.");
+    return;
+  }
+  JsonDocument response;
+  response["accepted"] = true;
+  response["difficulty"] = simon_->difficultyName();
+  char out[JSON_OUT_BYTES];
+  serializeJson(response, out, sizeof(out));
+  sendJson(200, out);
+}
+
+void LummiHttpServer::handleSimonStart() {
+  if (timer_->state() != TimerState::Idle) {
+    sendError(409, "focus_session_active", "Finalize o modo Foco antes de iniciar o Simon Says.");
+    return;
+  }
+  if (!simon_->start(millis())) {
+    sendError(409, "game_active", "Ja existe uma partida em andamento.");
+    return;
+  }
+  JsonDocument response;
+  response["started"] = true;
+  response["difficulty"] = simon_->difficultyName();
+  response["state"] = simon_->stateName();
+  char out[JSON_OUT_BYTES];
+  serializeJson(response, out, sizeof(out));
+  sendJson(200, out);
+}
+
 void LummiHttpServer::handleNotFound() {
   const String path = server_.uri();
   if (path == "/api/status") {
     server_.sendHeader("Allow", "GET");
     sendError(405, "method_not_allowed", "Metodo nao permitido para esta rota.");
   } else if (path == "/api/config") {
+    server_.sendHeader("Allow", "GET, POST");
+    sendError(405, "method_not_allowed", "Metodo nao permitido para esta rota.");
+  } else if (path.startsWith("/api/simon/")) {
     server_.sendHeader("Allow", "GET, POST");
     sendError(405, "method_not_allowed", "Metodo nao permitido para esta rota.");
   } else {

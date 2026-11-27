@@ -2,21 +2,34 @@
 #include "DisplayManager.h"
 #include "SignalManager.h"
 #include "ProjectConfig.h"
+#include "SimonSaysManager.h"
 
 const char* const MenuManager::items_[MenuManager::ITEM_COUNT] = {
   "Foco",
-  "Simon Say",
+  "Simon Says"
+};
+
+const char* const MenuManager::difficulties_[3] = {
+  "Facil",
+  "Normal",
+  "Dificil"
 };
 
 void MenuManager::begin() {
   selected_ = 0;
   focusScreenOpen_ = false;
-  openedItem_ = -1;
+  simonDifficultyOpen_ = false;
+  simonGameScreenOpen_ = false;
+  simonGameOverOpen_ = false;
+  selectedDifficulty_ = 1;
   lastRender_ = 0;
   lastRenderedSecond_ = 0xFFFFFFFFUL;
   feedbackUntil_ = 0;
   feedbackMessage_ = nullptr;
   showBreakFollowup_ = false;
+  lastSimonState_ = 255;
+  lastSimonScore_ = 0;
+  lastSimonSequenceLength_ = 0;
 }
 
 void MenuManager::showFeedback(const char* message, uint32_t now) {
@@ -29,7 +42,6 @@ void MenuManager::showFeedback(const char* message, uint32_t now) {
 void MenuManager::applyTransition(TimerState from, TimerState to, bool endedByTimer,
                                   SignalManager& signals, uint32_t now) {
   if (from == TimerState::Idle && to == TimerState::Focus) {
-    // Inicio de foco. Cancela qualquer beep de conclusao pendente, para o sinal de inicio sair limpo.
     feedbackMessage_ = nullptr;
     showBreakFollowup_ = false;
     signals.reset();
@@ -47,8 +59,6 @@ void MenuManager::applyTransition(TimerState from, TimerState to, bool endedByTi
   } else if (from == TimerState::Focus && to == TimerState::Break) {
     signals.breakStarted();
     showFeedback("Hora de descansar", now);
-    // A mensagem de parabens e exibida primeiro; a de descanso vem em seguida
-    // em uma transicao visual curta, sem bloquear o loop.
     feedbackMessage_ = "Parabens!";
     feedbackUntil_ = now + 900UL;
     showBreakFollowup_ = true;
@@ -57,7 +67,6 @@ void MenuManager::applyTransition(TimerState from, TimerState to, bool endedByTi
       signals.cycleCompleted();
       showFeedback("Bom trabalho!", now);
     } else {
-      // Cancelado durante o descanso.
       feedbackMessage_ = nullptr;
       showBreakFollowup_ = false;
       signals.reset();
@@ -68,10 +77,10 @@ void MenuManager::applyTransition(TimerState from, TimerState to, bool endedByTi
 }
 
 void MenuManager::update(ButtonManager& buttons, DisplayManager& display,
-                         TimerManager& timer, SignalManager& signals, uint32_t now) {
+                         TimerManager& timer, SignalManager& signals,
+                         SimonSaysManager& simon, uint32_t now) {
   bool changed = false;
 
-  // 1) Fim de fase pelo temporizador. Tratado antes dos botoes, um clique no mesmo ciclo nao perde o sinal da transicao.
   const TimerState stateBeforeTimer = timer.state();
   timer.update(now);
   const TimerState stateAfterTimer = timer.state();
@@ -80,13 +89,66 @@ void MenuManager::update(ButtonManager& buttons, DisplayManager& display,
     changed = true;
   }
 
+  // Se o jogo for iniciado pelo aplicativo via HTTP, o OLED tambem acompanha o jogo.
+  if (simon.isRunning() && !simonGameScreenOpen_) {
+    simonDifficultyOpen_ = false;
+    simonGameOverOpen_ = false;
+    simonGameScreenOpen_ = true;
+    changed = true;
+  }
+
+  // B2 volta a ser um botao comum durante a partida e na tela de fim
+  // de jogo (onde tambem pode ser usado para reiniciar).
+  buttons.setLongPressEnabled(
+    !(simon.isRunning() || simonGameScreenOpen_ || simonGameOverOpen_)
+  );
+
+  const bool gameWasActive = simon.isRunning();
   ButtonEvent event;
 
   while (buttons.nextEvent(event)) {
-    if (openedItem_ >= 0) {
-      if (event.button == ButtonId::B3 && event.type == ButtonEventType::Click) {
-        openedItem_ = -1;
+    if (gameWasActive || simonGameScreenOpen_) {
+      simon.handleButton(event, now);
+      continue;
+    }
+
+    if (simonGameOverOpen_) {
+      if (event.type == ButtonEventType::Click && event.button == ButtonId::B2) {
+        simonGameOverOpen_ = false;
+        simonGameScreenOpen_ = simon.start(now);
+        buttons.setLongPressEnabled(!simonGameScreenOpen_);
         changed = true;
+      } else if (event.type == ButtonEventType::Click && event.button == ButtonId::B3) {
+        simonGameOverOpen_ = false;
+        simonGameScreenOpen_ = false;
+        buttons.setLongPressEnabled(true);
+        selected_ = 1;
+        changed = true;
+      }
+      continue;
+    }
+
+    if (simonDifficultyOpen_) {
+      if (event.type != ButtonEventType::Click) continue;
+
+      if (event.button == ButtonId::B2) {
+        selectedDifficulty_ = (uint8_t)((selectedDifficulty_ + 1) % 3);
+        changed = true;
+      } else if (event.button == ButtonId::B3) {
+        selectedDifficulty_ = (uint8_t)((selectedDifficulty_ + 2) % 3);
+        changed = true;
+      } else if (event.button == ButtonId::B1) {
+        const char* difficulty = selectedDifficulty_ == 0 ? "easy" :
+                                 selectedDifficulty_ == 1 ? "normal" : "hard";
+        if (timer.state() != TimerState::Idle) {
+          showFeedback("Finalize o foco primeiro", now);
+        } else if (simon.setDifficulty(difficulty) && simon.start(now)) {
+          simonDifficultyOpen_ = false;
+          simonGameScreenOpen_ = true;
+          buttons.setLongPressEnabled(false);
+          lastSimonState_ = 255;
+          changed = true;
+        }
       }
       continue;
     }
@@ -125,13 +187,12 @@ void MenuManager::update(ButtonManager& buttons, DisplayManager& display,
         focusScreenOpen_ = true;
         timer.reset();
       } else {
-        openedItem_ = selected_;
+        simonDifficultyOpen_ = true;
       }
       changed = true;
     }
   }
 
-  // 2) Mudanca causada pelos botoes (pausa, retomada, cancelamento, inicio).
   const TimerState currentState = timer.state();
   if (stateAfterTimer != currentState) {
     applyTransition(stateAfterTimer, currentState, false, signals, now);
@@ -139,9 +200,17 @@ void MenuManager::update(ButtonManager& buttons, DisplayManager& display,
   }
 
   signals.update(now);
+  const SimonState previousSimonState = simon.state();
+  simon.update(now);
+
+  if (simonGameScreenOpen_ && simon.state() == SimonState::GameOver) {
+    simonGameScreenOpen_ = false;
+    simonGameOverOpen_ = true;
+    buttons.setLongPressEnabled(false);
+    changed = true;
+  }
 
   if (feedbackMessage_ != nullptr && (int32_t)(now - feedbackUntil_) < 0) {
-    // Sequencia aprovada: primeiro Parabens, depois Hora de descansar.
     if (lastRender_ == 0 || (uint32_t)(now - lastRender_) >= 150UL) {
       display.showFeedback(feedbackMessage_);
       lastRender_ = now;
@@ -160,9 +229,30 @@ void MenuManager::update(ButtonManager& buttons, DisplayManager& display,
     feedbackMessage_ = nullptr;
   }
 
-  if (openedItem_ >= 0) {
+  if (simonDifficultyOpen_) {
     if (changed || (uint32_t)(now - lastRender_) >= 1000UL) {
-      display.showMessage(items_[openedItem_], "Funcao em etapa futura");
+      display.showSimonDifficulty(selectedDifficulty_);
+      lastRender_ = now;
+    }
+  } else if (simonGameScreenOpen_) {
+    const uint8_t stateValue = (uint8_t)simon.state();
+    if (changed || stateValue != lastSimonState_ ||
+        simon.score() != lastSimonScore_ ||
+        simon.sequenceLength() != lastSimonSequenceLength_ ||
+        previousSimonState != simon.state()) {
+      display.showSimonStatus(
+        simon.state() == SimonState::WaitingInput,
+        simon.score(),
+        simon.sequenceLength()
+      );
+      lastSimonState_ = stateValue;
+      lastSimonScore_ = simon.score();
+      lastSimonSequenceLength_ = simon.sequenceLength();
+      lastRender_ = now;
+    }
+  } else if (simonGameOverOpen_) {
+    if (changed || (uint32_t)(now - lastRender_) >= 1000UL) {
+      display.showSimonGameOver(simon.score(), simon.highScore());
       lastRender_ = now;
     }
   } else if (focusScreenOpen_) {

@@ -142,3 +142,79 @@ void DisplayManager::showTimer(TimerState state, uint32_t remainingSeconds,
   }
   oled.display();
 }
+
+void DisplayManager::showSimonDifficulty(uint8_t selected) {
+  if (!available_) return;
+  static const char* const options[] = {"Facil", "Normal", "Dificil"};
+  if (selected > 2) selected = 1;
+
+  lastScreen_ = 4;
+  oled.clearDisplay();
+  oled.setTextSize(1);
+  oled.setCursor(0, 0);
+  oled.println("SIMON SAYS");
+  oled.drawFastHLine(0, 12, ProjectConfig::OLED_WIDTH, SSD1306_WHITE);
+  oled.setCursor(0, 17);
+  oled.println("Escolha a dificuldade:");
+
+  for (uint8_t i = 0; i < 3; ++i) {
+    const int16_t y = 29 + (int16_t)i * 10;
+    if (i == selected) {
+      oled.fillRect(0, y - 1, ProjectConfig::OLED_WIDTH, 10, SSD1306_WHITE);
+      oled.setTextColor(SSD1306_BLACK);
+    } else {
+      oled.setTextColor(SSD1306_WHITE);
+    }
+    oled.setCursor(5, y);
+    oled.print(options[i]);
+  }
+
+  oled.setTextColor(SSD1306_WHITE);
+  oled.setCursor(0, 55);
+  oled.print("B1:confirmar B2/B3:mover");
+  oled.display();
+}
+
+void DisplayManager::showSimonStatus(bool waitingInput, uint16_t score,
+                                     uint16_t sequenceLength) {
+  if (!available_) return;
+  lastScreen_ = 5;
+  oled.clearDisplay();
+  oled.setTextSize(1);
+  oled.setCursor(0, 0);
+  oled.println("SIMON SAYS");
+  oled.drawFastHLine(0, 12, ProjectConfig::OLED_WIDTH, SSD1306_WHITE);
+
+  oled.setTextSize(2);
+  oled.setCursor(0, 18);
+  oled.println(waitingInput ? "SUA VEZ!" : "MEMORIZE!");
+  oled.setTextSize(1);
+  oled.setCursor(0, 43);
+  oled.print(waitingInput ? "Repita a sequencia" : "Observe os LEDs");
+  oled.setCursor(0, 54);
+  oled.print("Pontos:");
+  oled.print(score);
+  oled.print("  Rodada:");
+  oled.print(sequenceLength);
+  oled.display();
+}
+
+void DisplayManager::showSimonGameOver(uint16_t score, uint16_t highScore) {
+  if (!available_) return;
+  lastScreen_ = 6;
+  oled.clearDisplay();
+  oled.setTextSize(2);
+  oled.setCursor(0, 0);
+  oled.println("GAME OVER");
+  oled.drawFastHLine(0, 20, ProjectConfig::OLED_WIDTH, SSD1306_WHITE);
+  oled.setTextSize(1);
+  oled.setCursor(0, 26);
+  oled.print("Pontuacao: ");
+  oled.println(score);
+  oled.setCursor(0, 37);
+  oled.print("Recorde: ");
+  oled.println(highScore);
+  oled.setCursor(0, 54);
+  oled.print("B2:REPETIR  B3:MENU");
+  oled.display();
+}
